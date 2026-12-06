@@ -13,9 +13,12 @@
 | `devices.py` | 教学手机与字体字形能力模型（阿语机/俄语机/离线复刻机） |
 | `client.py` | 本地存储（原子落盘）、解析器（分支→公开→后备→旧版→安全行）、接入/还原/换版 |
 | `subtitles.py` | 字幕席：行宽折行、句读断句、RTL 方向隔离、连播单排版 |
+| `handover.py` | 到场交接：设备导览段回执（逐段实播核验）与接待席排班/班段释放/领桌记录 |
 | `demo_data.py` | 合成文案与两台旧机各自的旧版后备目录（全部虚构） |
 | `rehearsal.py` | 端到端排演：编制→审计→两机排演→揭幕→还原→换版→离线复演 |
 | `tests/test_festival.py` | 23 项单元测试（安全性质 + 解析 + 排版） |
+| `tests/test_handover.py` | 9 项交接测试（回执真实性、班段释放、缺字目录、换资格、分段到场不断档） |
+| `known_issues/arrival.py` | 到场取包复现用例：提前/准点/迟到三种交接时刻 |
 
 ## 关键安全性质
 
@@ -35,8 +38,33 @@
 
 ```bash
 python3 -m unittest tests.test_festival -v   # 单元测试
+python3 -m unittest tests.test_handover -v   # 到场交接测试
+python3 -m unittest known_issues.arrival -v  # 到场取包复现用例
 python3 rehearsal.py                          # 端到端排演
 ```
+
+## 到场交接（`handover.py`）
+
+开馆交接的时刻语义（`Store.install_branch`）：
+
+* 提前交件（`now < unveil_at`）：只就位，到揭幕时刻才原子激活；
+* 准点交接（`now == unveil_at`）：预定开馆时刻的合规交接，允许就位并可同轮激活；
+* 迟到交接（`now > unveil_at`）：拒绝在本接口接入，必须改走事后揭幕流程。
+
+设备侧**导览段回执**（`issue_receipt`）逐段调用本机 Resolver 实播，声明三件事：
+
+1. 能播清哪些段——`provenance` 为 `branch/public/fallback/legacy` 才算接住，
+   只装包或只能出 `placeholder/safe` 的受限段一律 `covered=False`；
+2. 批准材料类别——`trusted-v1`（信任台批准的旧机兼容分支）/
+   `branch-v2`（现行分支）/ `none`（未获准）；
+3. 重新确认窗口——默认签发起 90 分钟，逾期 `is_current` 为假，接待席不再采信。
+
+接待席（`ReceptionDesk`）只凭**有效期内、材料受信任、绑定到本桌**的回执交接：
+设备接住受限段即释放该桌占用的同传班段回保留池，并在领桌记录（`LedgerEntry`）
+留痕；设备接不住的受限段必须有同语种合格同传顶班，否则记 `unattended`。
+撤同传资格（`disqualify_interpreter`）会释放其班段，已由合格设备固定接段的桌
+不受影响。俄语单同传场景给了两条都不断档的路线：随段分配 + 保留池改派
+（`reassign_pooled`），或留住保留池班段等两张设备回条齐备再换人。
 
 ## 排演覆盖的题目要点
 
